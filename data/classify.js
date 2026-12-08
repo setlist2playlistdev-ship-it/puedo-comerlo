@@ -18,7 +18,8 @@ const stem = (s) => norm(s).split(" ").map(stemWord).join(" ");
 const FOOD_BY_ID = Object.fromEntries(FOODS.map((f) => [f.id, f]));
 FOODS.forEach((f) => {
   f._terms = [f.n, ...(f.a || [])].map(norm);
-  f._kw = [...new Set([...f._terms, ...(f.kw || []).map(norm)].map(stem))].filter((k) => k.length > 2);
+  // Los platos de bar (b) solo sirven para el buscador, no para clasificar productos del súper
+  f._kw = f.b ? [] : [...new Set([...f._terms, ...(f.kw || []).map(norm)].map(stem))].filter((k) => k.length > 2);
 });
 
 // ───────── Clasificación de productos escaneados ─────────

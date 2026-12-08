@@ -159,6 +159,10 @@ function viewHome(q = "") {
       <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5v4h2V5h4V3H5a2 2 0 0 0-2 2Zm2 10H3v4a2 2 0 0 0 2 2h4v-2H5v-4Zm14 4h-4v2h4a2 2 0 0 0 2-2v-4h-2v4Zm0-16h-4v2h4v4h2V5a2 2 0 0 0-2-2ZM7 7h2v10H7V7Zm4 0h1v10h-1V7Zm3 0h3v10h-3V7Z"/></svg>
       Escanear producto
     </button>
+    <a class="scan-btn alt" href="#/c/${encodeURIComponent("Bar y restaurante")}">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11 9H9V2H7v7H5V2H3v7c0 2.12 1.66 3.84 3.75 3.97V22h2.5v-9.03C11.34 12.84 13 11.12 13 9V2h-2v7Zm5-3v8h2.5v8H21V2c-2.76 0-5 2.24-5 4Z"/></svg>
+      Comer fuera
+    </a>
     <div id="results"></div>`;
   const input = $("#q");
   const results = $("#results");
@@ -181,7 +185,7 @@ function viewHome(q = "") {
     const found = searchProducts(val);
     const shown = new Set(found.map((p) => p.ean));
     results.innerHTML = `
-      ${foods.length ? `<h2>Tipos de alimento</h2><ul class="list">${foods.map((r) => foodItem(r.f, r.term && `${LABEL[verdictOf(r.f)]} · incluye «${r.term}»`)).join("")}</ul>` : ""}
+      ${foods.length ? `<h2>Tipos de alimento</h2><ul class="list">${foods.map((r) => foodItem(r.f, r.term && !norm(r.f.n).includes(norm(r.term)) && `${LABEL[verdictOf(r.f)]} · incluye «${r.term}»`)).join("")}</ul>` : ""}
       ${found.length ? `<h2>Productos</h2><ul class="list">${found.map((p) => productItem(p, p.mio ? "Clasificado por ti" : "")).join("")}</ul>` : ""}
       <div id="offres"></div>
       ${!foods.length && !found.length ? `<div class="empty" id="noneMsg"><p>No encuentro «${esc(val)}» en la app.</p></div>` : ""}`;
@@ -212,9 +216,23 @@ function viewHome(q = "") {
   if (!q) input.blur();
 }
 
+const CONSEJOS_FUERA = [
+  ["Carne muy hecha", "El chuletón, el secreto, la presa y las hamburguesas «gourmet» se sirven poco hechos por defecto: pide que no quede nada rosa."],
+  ["Huevo cuajado", "Huevos rotos, revueltos jugosos, tortilla poco hecha, huevo poché y benedict llevan la yema líquida."],
+  ["Nada crudo", "Sushi y sashimi, poke, tartar, carpaccio, ceviche, tataki, boquerones en vinagre, ostras y salmón ahumado."],
+  ["Mercurio", "Ni emperador, ni atún rojo, ni cazón (el «adobo» suele ser cazón)."],
+  ["Quesos", "Pregunta si son pasteurizados. Azules, brie, camembert, rulo de cabra y torta del Casar, solo bien calientes."],
+  ["Salsas", "En bares y restaurantes la mayonesa, el alioli y las cremas deben hacerse con huevo pasteurizado; las caseras de una fiesta, no."],
+  ["Bebidas", "Solo cerveza 0,0; la «sin alcohol» puede llevar hasta un 1 %. Nada de caña, clara, tinto de verano ni vermut."],
+];
 function viewCategory(cat) {
   const list = FOODS.filter((f) => f.c === cat);
-  app.innerHTML = `<a class="back" href="#/">‹ Volver</a><h2 style="margin-top:0">${esc(cat)}</h2><ul class="list">${list.map((f) => foodItem(f)).join("")}</ul>`;
+  const toxo = getToxo();
+  const consejos = cat === "Bar y restaurante" ? `
+    <div class="card how"><h3>Al pedir fuera</h3>${CONSEJOS_FUERA.map(([t, d]) => `<p><b>${esc(t)}.</b> ${esc(d)}</p>`).join("")}
+      ${toxo === "si" ? "" : `<p><b>Toxoplasmosis.</b> Si no eres inmune: sin jamón ni embutido curado, y ensaladas solo donde confíes en que lavan bien la verdura.</p>`}
+    </div>` : "";
+  app.innerHTML = `<a class="back" href="#/">‹ Volver</a><h2 style="margin-top:0">${esc(cat)}</h2>${consejos}<ul class="list">${list.map((f) => foodItem(f)).join("")}</ul>${DISCLAIMER}`;
 }
 
 function foodDetailHTML(f) {
@@ -346,6 +364,10 @@ function viewSettings() {
     <div class="card"><h3>Mis productos (${n})</h3>
       <p class="muted">Los productos que has escaneado y clasificado se guardan solo en este móvil. Haz una copia de vez en cuando.</p>
       <div class="row"><button class="btn small" id="exp">Exportar copia</button><label class="btn small">Importar copia<input type="file" id="imp" accept="application/json" hidden></label></div>
+    </div>
+    <div class="card"><h3>Revisión médica</h3>
+      <p class="muted">Todas las reglas de la app en una tabla imprimible, con los puntos dudosos primero, para revisarla con la matrona o la ginecóloga.</p>
+      <div class="row"><a class="btn small" href="revision-medica.html" target="_blank" rel="noopener">Abrir tabla para revisar</a></div>
     </div>
     <div class="card"><h3>Fuentes</h3>
       <p class="muted">AESAN – Recomendaciones de seguridad alimentaria para embarazadas · NHS – Foods to avoid when pregnant · ACOG – Nutrition during pregnancy. Datos de productos: Open Food Facts (licencia ODbL).</p>

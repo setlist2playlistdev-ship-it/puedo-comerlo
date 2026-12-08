@@ -45,6 +45,7 @@ main { max-width: 640px; margin: 0 auto; padding: 16px 16px 48px; outline: none;
   font-size: 1.05rem; font-weight: 600; cursor: pointer;
 }
 .scan-btn:active { filter: brightness(.92); }
+.scan-btn.alt { background: var(--card); color: var(--brand); border: 1.5px solid var(--brand); margin-top: 8px; text-decoration: none; }
 
 h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 24px 4px 8px; }
 

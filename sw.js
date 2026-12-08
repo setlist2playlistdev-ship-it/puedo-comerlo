@@ -1,5 +1,5 @@
 // Service worker: guarda la app para que funcione sin conexión.
-const CACHE = "puedo-comerlo-v5";
+const CACHE = "puedo-comerlo-v6";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "data/foods.js", "data/classify.js", "data/catalog.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
