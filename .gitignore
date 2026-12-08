@@ -1,0 +1,3 @@
+# Descargas de Open Food Facts (se regeneran con tools/descargar_off.py)
+tools/raw/
+tools/revision.csv
