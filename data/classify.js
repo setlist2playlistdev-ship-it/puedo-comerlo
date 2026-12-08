@@ -2,7 +2,7 @@
 // Lo usan la app (navegador) y tools/generar_catalogo.js (Node), así el catálogo y el escáner aplican las mismas reglas.
 "use strict";
 
-const norm = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ñ/g, "n").replace(/[^a-z0-9,.]+/g, " ").replace(/\s+/g, " ").trim();
+const norm = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ñ/g, "n").replace(/[^a-z0-9,.]+/g, " ").replace(/(?<!\d)[,.]|[,.](?!\d)/g, " ").replace(/\s+/g, " ").trim(); // comas y puntos solo dentro de números («0,0»)
 const hasWord = (text, kw) => (" " + text + " ").includes(" " + kw + " ");
 
 // Singular aproximado para que «aceitunas», «melones» o «nueces» encuentren «aceituna», «melon», «nuez».

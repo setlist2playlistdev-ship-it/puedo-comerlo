@@ -27,25 +27,86 @@ function verdictOf(food) {
 }
 
 // ───────── Búsqueda ─────────
+const STOP = new Set(["de", "del", "la", "el", "los", "las", "con", "y", "en", "al", "a", "sin", "para", "por", "e"]);
+const queryTokens = (q) => stem(q).split(" ").filter((t) => t.length > 1 && !STOP.has(t));
+// ¿Aparece el token como palabra (o inicio de palabra, mientras se escribe) en el texto?
+const hasToken = (padded, tk) => padded.includes(" " + tk + " ") || (tk.length >= 3 && padded.includes(" " + tk));
+
+// Tipos de alimento. Basta con que coincida alguna palabra: «provoleta ferrarini» encuentra «provoleta».
+FOODS.forEach((f) => { f._sterms = f._terms.map((t) => " " + stem(t) + " "); });
 function search(q) {
-  const nq = norm(q);
-  if (!nq) return [];
-  const tokens = nq.split(" ");
-  const res = [];
+  const nq = stem(q);
+  const tokens = queryTokens(q);
+  if (!nq || !tokens.length) return [];
+  const res = new Map();
   for (const f of FOODS) {
-    let best = 0;
-    for (const t of f._terms) {
+    let best = 0, term = null;
+    f._sterms.forEach((t, i) => {
       let s = 0;
-      if (t === nq) s = 100;
-      else if (t.startsWith(nq)) s = 70;
-      else if (hasWord(t, nq)) s = 55;
-      else if (tokens.every((tk) => t.includes(tk))) s = 35;
-      if (s && t === f._terms[0]) s += 5; // el nombre principal pesa algo más
-      best = Math.max(best, s);
-    }
-    if (best) res.push({ f, s: best });
+      if (t === " " + nq + " ") s = 100;
+      else if (t.startsWith(" " + nq)) s = 70;
+      else if (t.includes(" " + nq + " ")) s = 55;
+      else {
+        const hits = tokens.filter((tk) => hasToken(t, tk)).length;
+        if (hits) s = 15 + 25 * (hits / tokens.length) + hits;
+      }
+      if (s && i === 0) s += 5; // el nombre principal pesa algo más
+      if (s > best) { best = s; term = i === 0 ? null : (f.a || [])[i - 1]; }
+    });
+    if (best) res.set(f.id, { f, s: best, term });
   }
-  return res.sort((a, b) => b.s - a.s || a.f.n.length - b.f.n.length).slice(0, 25).map((r) => r.f);
+  // Lo que deduciría el clasificador a partir del texto escrito («boquerones al vinagre de la marca X»)
+  classifyScored({ name: q }).slice(0, 2).forEach((x, i) => {
+    const prev = res.get(x.f.id);
+    const s = (i === 0 ? 45 : 30);
+    if (!prev || prev.s < s) res.set(x.f.id, { f: x.f, s, term: prev?.term });
+  });
+  return [...res.values()].sort((a, b) => b.s - a.s || a.f.n.length - b.f.n.length).slice(0, 12);
+}
+
+// Productos concretos del catálogo y de los que has clasificado tú
+let catalogIndex = null;
+function searchProducts(q) {
+  const tokens = queryTokens(q);
+  if (!tokens.length || tokens.join("").length < 3) return [];
+  if (!catalogIndex) {
+    catalogIndex = Object.entries(CATALOG).map(([ean, v]) => ({ ean, f: v[0], n: v[1], m: v[2], t: " " + stem(v[1] + " " + v[2]) + " " }));
+  }
+  const mine = Object.entries(getProducts()).filter(([, p]) => p.f && p.src !== "catalogo").map(([ean, p]) => ({ ean, f: p.f, n: p.n || ean, m: p.m || "", t: " " + stem((p.n || "") + " " + (p.m || "")) + " ", mio: true }));
+  const pool = [...mine, ...catalogIndex];
+  const need = Math.max(1, tokens.length - 1); // perdona una palabra (p. ej. una marca que no tenemos)
+  const out = [];
+  const seen = new Set();
+  for (const p of pool) {
+    if (seen.has(p.ean)) continue;
+    const hits = tokens.filter((tk) => hasToken(p.t, tk)).length;
+    if (hits >= need) { out.push({ ...p, s: hits * 10 + (p.t.startsWith(" " + tokens[0]) ? 5 : 0) + (p.mio ? 3 : 0) - p.n.length / 100 }); seen.add(p.ean); }
+  }
+  return out.sort((a, b) => b.s - a.s).slice(0, 15);
+}
+
+// Open Food Facts en directo (gratis, sin tokens): para lo que no está en el catálogo
+const offCache = new Map();
+async function searchOFF(q, signal) {
+  const tokens = queryTokens(q).filter((t) => t.length >= 3).map((t) => t.replace(/[^a-z0-9]/g, "")).filter(Boolean);
+  if (!tokens.length) return [];
+  const key = tokens.join(" ");
+  if (offCache.has(key)) return offCache.get(key);
+  const query = `(${tokens.map((t) => t + "*").join(" OR ")}) AND countries:"en:spain"`;
+  const url = "https://search.openfoodfacts.org/search?" + new URLSearchParams({ q: query, page_size: "20", langs: "es", fields: "code,product_name,product_name_es,brands,categories" });
+  const r = await fetch(url, { signal });
+  if (!r.ok) throw new Error("http " + r.status);
+  const j = await r.json();
+  const hits = (j.hits || []).map((h) => {
+    const name = String(h.product_name_es || h.product_name || "").trim();
+    const brand = (Array.isArray(h.brands) ? h.brands[0] : String(h.brands || "").split(",")[0] || "").replace(/^\w\w:/, "").replace(/-/g, " ");
+    const prod = { name, categoriesTags: Array.isArray(h.categories) ? h.categories : [] };
+    const c = classifyScored(prod)[0];
+    const t = " " + stem(name + " " + brand) + " ";
+    return { ean: String(h.code || ""), n: name, m: brand ? brand[0].toUpperCase() + brand.slice(1) : "", f: c?.f.id, hits: tokens.filter((tk) => hasToken(t, tk)).length };
+  }).filter((h) => h.ean && h.n).sort((a, b) => b.hits - a.hits);
+  offCache.set(key, hits);
+  return hits;
 }
 
 
@@ -79,7 +140,13 @@ const foodItem = (f, extra) => {
   const v = verdictOf(f);
   return `<li><a href="#/f/${f.id}">${dot(v)}<span class="txt"><span class="t1">${esc(f.n)}</span><span class="t2">${esc(extra || LABEL[v])}</span></span></a></li>`;
 };
-const DISCLAIMER = `<p class="disclaimer">Orientación general basada en AESAN, NHS y ACOG. No sustituye el consejo de tu ginecóloga/o o matrona.</p>`;
+const productItem = (p, nota) => {
+  const f = FOOD_BY_ID[p.f];
+  const v = f ? verdictOf(f) : "unk";
+  const sub = [p.m, f ? f.n : "Sin clasificar", nota].filter(Boolean).join(" · ");
+  return `<li><a href="#/p/${esc(p.ean)}">${dot(v)}<span class="txt"><span class="t1">${esc(p.n)}</span><span class="t2">${esc(sub)}</span></span></a></li>`;
+};
+const DISCLAIMER =`<p class="disclaimer">Orientación general basada en AESAN, NHS y ACOG. No sustituye el consejo de tu ginecóloga/o o matrona.</p>`;
 
 function viewHome(q = "") {
   const prods = Object.entries(getProducts()).sort((a, b) => b[1].t - a[1].t).slice(0, 8);
@@ -110,12 +177,36 @@ function viewHome(q = "") {
         ${DISCLAIMER}`;
       return;
     }
-    const r = search(val);
-    results.innerHTML = r.length
-      ? `<h2>${r.length} resultado${r.length > 1 ? "s" : ""}</h2><ul class="list">${r.map((f) => foodItem(f)).join("")}</ul>`
-      : `<div class="empty"><p>No encuentro «${esc(val)}».</p><p class="muted">Prueba con el tipo de alimento (p. ej. «queso azul» en vez de la marca) o escanea el producto.</p></div>`;
+    const foods = search(val);
+    const found = searchProducts(val);
+    const shown = new Set(found.map((p) => p.ean));
+    results.innerHTML = `
+      ${foods.length ? `<h2>Tipos de alimento</h2><ul class="list">${foods.map((r) => foodItem(r.f, r.term && `${LABEL[verdictOf(r.f)]} · incluye «${r.term}»`)).join("")}</ul>` : ""}
+      ${found.length ? `<h2>Productos</h2><ul class="list">${found.map((p) => productItem(p, p.mio ? "Clasificado por ti" : "")).join("")}</ul>` : ""}
+      <div id="offres"></div>
+      ${!foods.length && !found.length ? `<div class="empty" id="noneMsg"><p>No encuentro «${esc(val)}» en la app.</p></div>` : ""}`;
+    // Open Food Facts en directo, con un pequeño retardo para no lanzar una búsqueda por cada letra
+    clearTimeout(offTimer); offCtrl?.abort();
+    const off = $("#offres");
+    if (!navigator.onLine || queryTokens(val).join("").length < 3) return;
+    off.innerHTML = `<h2>En Open Food Facts</h2><p class="muted" style="margin:0 4px">Buscando…</p>`;
+    offTimer = setTimeout(async () => {
+      offCtrl = new AbortController();
+      try {
+        const hits = (await searchOFF(val, offCtrl.signal)).filter((h) => !shown.has(h.ean)).slice(0, 12);
+        if (input.value !== val) return;
+        off.innerHTML = hits.length
+          ? `<h2>En Open Food Facts</h2><p class="muted" style="margin:0 4px 8px">Productos que aún no están en la app. El veredicto es una estimación por el nombre: tócalo para confirmarlo.</p><ul class="list">${hits.map((h) => productItem(h, "Estimado")).join("")}</ul>`
+          : `<h2>En Open Food Facts</h2><p class="muted" style="margin:0 4px">Sin resultados.</p>`;
+        if (!hits.length && !foods.length && !found.length) $("#noneMsg")?.insertAdjacentHTML("beforeend", `<p class="muted">Prueba con el tipo de alimento (p. ej. «queso azul») o escanea el producto.</p>`);
+      } catch (e) {
+        if (e.name !== "AbortError") off.innerHTML = `<h2>En Open Food Facts</h2><p class="muted" style="margin:0 4px">No he podido consultar Open Food Facts ahora mismo.</p>`;
+      }
+    }, 450);
   };
+  let offTimer = 0, offCtrl = null;
   input.addEventListener("input", render);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
   $("#scanBtn").addEventListener("click", openScanner);
   render();
   if (!q) input.blur();
@@ -225,7 +316,7 @@ function viewAssign(ean) {
     <ul class="list" id="opts" style="margin-top:10px"></ul>`;
   const q = $("#q"), opts = $("#opts");
   const render = () => {
-    const r = q.value.trim() ? search(q.value) : FOODS;
+    const r = q.value.trim() ? search(q.value).map((x) => x.f) : FOODS;
     opts.innerHTML = r.map((f) => { const v = verdictOf(f); return `<li><a href="#" data-f="${f.id}">${dot(v)}<span class="txt"><span class="t1">${esc(f.n)}</span><span class="t2">${esc(f.c)}</span></span></a></li>`; }).join("");
   };
   opts.addEventListener("click", (e) => {
