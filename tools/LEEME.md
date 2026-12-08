@@ -29,3 +29,15 @@ node tools/generar_tabla.js
 ```
 
 Se publica en `revision-medica.html` y se abre desde Ajustes.
+
+# Prueba de platos de restaurante
+
+`tools/prueba_platos.js` tiene unos 230 platos de carta con el veredicto esperado (para una embarazada no inmune a la toxoplasmosis). Para pasarla, abre la app en el navegador y ejecuta en la consola:
+
+```js
+await new Promise((ok) => { const s = document.createElement("script"); s.src = "tools/prueba_platos.js"; s.onload = ok; document.head.appendChild(s); });
+localStorage.setItem("pc.toxo", '"no"');
+PRUEBA_PLATOS.filter(([p, esp]) => verdictOf(search(p)[0]?.f ?? {}) !== esp);
+```
+
+Debe devolver una lista vacía. Pásala después de cambiar reglas o sinónimos.

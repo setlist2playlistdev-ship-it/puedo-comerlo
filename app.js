@@ -61,7 +61,8 @@ function search(q) {
     const s = (i === 0 ? 45 : 30);
     if (!prev || prev.s < s) res.set(x.f.id, { f: x.f, s, term: prev?.term });
   });
-  return [...res.values()].sort((a, b) => b.s - a.s || a.f.n.length - b.f.n.length).slice(0, 12);
+  // A igualdad, primero los platos de bar (b): al buscar «albóndigas» interesa el plato servido, no el producto crudo del súper
+  return [...res.values()].sort((a, b) => b.s - a.s || (b.f.b ? 1 : 0) - (a.f.b ? 1 : 0) || a.f.n.length - b.f.n.length).slice(0, 12);
 }
 
 // Productos concretos del catálogo y de los que has clasificado tú
